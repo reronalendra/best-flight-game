@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberwing: Island Run</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a2233;
+    font-family: "Segoe UI", system-ui, sans-serif; color: #f2ead8; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hidden { display: none !important; }
+  .panel { background: rgba(12, 18, 32, 0.72); border: 1px solid rgba(255, 183, 77, 0.35);
+    border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(2px); }
+  #hud { position: fixed; inset: 0; pointer-events: none; font-size: 14px; }
+  #topbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 12px; align-items: flex-start; }
+  #mission { flex: 1; }
+  #mission-title { font-weight: 700; letter-spacing: 0.08em; color: #ffb74d; font-size: 15px; }
+  #mission-detail { opacity: 0.9; margin-top: 2px; }
+  #scorebox { text-align: right; min-width: 190px; }
+  #score { font-weight: 700; font-size: 17px; color: #ffd76a; }
+  #rings-count, #clock { opacity: 0.9; }
+  #gauges { position: absolute; top: 92px; left: 12px; width: 190px; }
+  .gauge { margin-top: 8px; }
+  .gauge label { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 0.08em; }
+  .bar { height: 9px; border-radius: 5px; background: rgba(255,255,255,0.15); margin-top: 3px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 5px; }
+  #fuel-fill { background: #37b268; width: 100%; }
+  #fuel-fill.low { background: #e8543a; }
+  #damage-fill { background: #ffb74d; width: 0%; }
+  #damage-fill.bad { background: #e8543a; }
+  #instruments { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    display: flex; gap: 14px; align-items: center; }
+  #attitude { width: 84px; height: 84px; }
+  .inst { text-align: center; min-width: 64px; }
+  .inst .v { font-size: 21px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+  .inst .k { font-size: 11px; letter-spacing: 0.14em; opacity: 0.75; }
+  #compass { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%);
+    width: 340px; height: 36px; overflow: hidden; text-align: center; }
+  /* The marker sits in the top band and the tick text in the bottom band:
+     in v1 the ▲ shared the strip's line and overlapped the E letter and
+     the 319 tick. */
+  #compass-strip { position: absolute; top: 16px; left: 0; right: 0; height: 20px; }
+  #compass-strip span { position: absolute; transform: translateX(-50%); font-size: 12px; opacity: 0.8; }
+  #compass::after { content: "▲"; position: absolute; left: 50%; top: 0; transform: translateX(-50%); color: #ffb74d; font-size: 13px; }
+  #warning { position: absolute; top: 34%; left: 50%; transform: translateX(-50%);
+    color: #ff5a3c; font-weight: 800; font-size: 26px; letter-spacing: 0.1em;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.8); }
+  #message { position: absolute; top: 22%; left: 50%; transform: translateX(-50%);
+    background: rgba(12,18,32,0.75); border: 1px solid rgba(255,183,77,0.5); border-radius: 8px;
+    padding: 8px 18px; font-size: 17px; font-weight: 600; color: #ffd76a; white-space: nowrap; }
+  #fps { position: absolute; right: 12px; bottom: 12px; font-size: 11px; opacity: 0.6; }
+  #mute-state { position: absolute; left: 12px; bottom: 12px; font-size: 11px; opacity: 0.7; }
+  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8, 12, 24, 0.55); z-index: 5; cursor: pointer; }
+  .card { max-width: 560px; margin: 16px; background: rgba(12, 18, 32, 0.92);
+    border: 1px solid rgba(255, 183, 77, 0.5); border-radius: 14px; padding: 28px 34px; text-align: center; }
+  .card h1 { margin: 0 0 4px; font-size: 38px; letter-spacing: 0.06em; color: #ffb74d; }
+  .card h2 { margin: 0 0 14px; font-size: 15px; font-weight: 400; opacity: 0.85; }
+  .card p { line-height: 1.55; margin: 10px 0; }
+  .card .keys { text-align: left; display: inline-block; line-height: 1.9; font-size: 14px; }
+  .card .keys b { color: #ffd76a; }
+  .card .go { margin-top: 16px; font-size: 17px; font-weight: 700; color: #ffd76a; }
+  .card .big { font-size: 44px; font-weight: 800; color: #ffd76a; margin: 6px 0; }
+</style>
+<script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="game" aria-label="Emberwing Island Run: fly the Kestrel-9 bush plane through the rings and land on both island runways"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div id="mission" class="panel">
+      <div id="mission-title">MISSION 1/5 — Take off</div>
+      <div id="mission-detail">Throttle up and lift off Coral Field</div>
+    </div>
+    <div id="scorebox" class="panel">
+      <div id="score">SCORE 0</div>
+      <div id="rings-count">RINGS 0/10</div>
+      <div id="clock">00:00</div>
+    </div>
+  </div>
+  <div id="gauges" class="panel">
+    <div class="gauge"><label><span>FUEL</span><span id="fuel-pct"></span></label><div class="bar"><div id="fuel-fill"></div></div></div>
+    <div class="gauge"><label><span>DAMAGE</span><span id="dmg-pct"></span></label><div class="bar"><div id="damage-fill"></div></div></div>
+  </div>
+  <div id="mute-state">SOUND ON (M)</div>
+  <div id="compass"><div id="compass-strip"></div></div>
+  <div id="instruments" class="panel">
+    <canvas id="attitude" width="84" height="84"></canvas>
+    <div class="inst"><div class="v" id="alt">0 ft</div><div class="k">ALTITUDE</div></div>
+    <div class="inst"><div class="v" id="spd">0 kt</div><div class="k">AIRSPEED</div></div>
+    <div class="inst"><div class="v" id="hdg">090°</div><div class="k">HEADING</div></div>
+    <div class="inst"><div class="v" id="vs">+0 fpm</div><div class="k">VERT SPEED</div></div>
+    <div class="inst"><div class="v" id="thr">0%</div><div class="k">THROTTLE</div></div>
+  </div>
+  <div id="warning" class="hidden"></div>
+  <div id="message" class="hidden"></div>
+  <div id="fps"></div>
+</div>
+
+<div id="screen-title" class="screen">
+  <div class="card">
+    <h1>EMBERWING</h1>
+    <h2>Island Run — fly the Kestrel-9 across the lagoon at sunset</h2>
+    <p>Take off from Coral Field, thread ten glowing rings over the islands,
+       put down on Palm Strip to refuel, then bring her home before dark.
+       Mind the fuel gauge — and the hills.</p>
+    <div class="keys">
+      <b>↑ / ↓</b> pitch &nbsp;·&nbsp; <b>← / →</b> bank &amp; turn &nbsp;·&nbsp; <b>W / S</b> throttle<br>
+      <b>Mouse</b> steer &nbsp;·&nbsp; <b>Shift</b> airbrake &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>M</b> mute &nbsp;·&nbsp; <b>R</b> restart
+    </div>
+    <p class="go">Click or press Enter to fly</p>
+  </div>
+</div>
+
+<div id="screen-pause" class="screen hidden">
+  <div class="card">
+    <h1>Paused</h1>
+    <p>Press P or Enter to keep flying, R to start over.</p>
+  </div>
+</div>
+
+<div id="screen-crash" class="screen hidden">
+  <div class="card">
+    <h1>Down.</h1>
+    <p id="crash-cause">You hit the terrain.</p>
+    <p id="crash-score"></p>
+    <p class="go">Press R to fly again</p>
+  </div>
+</div>
+
+<div id="screen-done" class="screen hidden">
+  <div class="card">
+    <h1>Mission complete</h1>
+    <div class="big" id="done-score">0 points</div>
+    <p id="done-detail"></p>
+    <p class="go">Press R to fly it again</p>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
